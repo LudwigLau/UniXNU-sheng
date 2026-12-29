@@ -141,31 +141,283 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p = Path('NativeMetal/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm')
-          src = p.read_text(encoding='utf-8')
-          old1 = (
-              '    const BOOL isMsaaOrDsCopy =\n'
-              '        (sSamples > 1u || dSamples > 1u ||\n'
-              '         sFmtFast == NM_FMT_DEPTH32_FLOAT_STENCIL8 || dFmtFast == NM_FMT_DEPTH32_FLOAT_STENCIL8 ||\n'
-              '         nm_v2_is_bc_format(sFmtFast) != 0u || nm_v2_is_bc_format(dFmtFast) != 0u);\n'
-              '\n'
-              '    if (isMsaaOrDsCopy && !d->_gpuReadOnly &&'
+
+          # 1. objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+          p_mm = Path('NativeMetal/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm')
+          mm = p_mm.read_text(encoding='utf-8')
+          repls_mm = [
+              (
+                  '    const BOOL isMsaaOrDsCopy =\n'
+                  '        (sSamples > 1u || dSamples > 1u ||\n'
+                  '         sFmtFast == NM_FMT_DEPTH32_FLOAT_STENCIL8 || dFmtFast == NM_FMT_DEPTH32_FLOAT_STENCIL8 ||\n'
+                  '         nm_v2_is_bc_format(sFmtFast) != 0u || nm_v2_is_bc_format(dFmtFast) != 0u);\n'
+                  '\n'
+                  '    if (isMsaaOrDsCopy && !d->_gpuReadOnly &&',
+                  '    const BOOL isBcCopy =\n'
+                  '        (nm_v2_is_bc_format(sFmtFast) != 0u || nm_v2_is_bc_format(dFmtFast) != 0u);\n'
+                  '    const BOOL isMsaaOrDsCopy =\n'
+                  '        (sSamples > 1u || dSamples > 1u ||\n'
+                  '         sFmtFast == NM_FMT_DEPTH32_FLOAT_STENCIL8 || dFmtFast == NM_FMT_DEPTH32_FLOAT_STENCIL8);\n'
+                  '\n'
+                  '    if ((isMsaaOrDsCopy || (isBcCopy && s->_desc.mipmapLevelCount <= 1 && d->_desc.mipmapLevelCount <= 1)) && !d->_gpuReadOnly &&'
+              ),
+              (
+                  '    if (isFullLevel0Slice0 && !d->_gpuReadOnly && srcDirectOk && dstDirectOk) {',
+                  '    if (isFullLevel0Slice0 && !d->_gpuReadOnly && srcDirectOk && dstDirectOk && !isBcCopy) {'
+              ),
+              (
+                  '    if (sourceOrigin.x > sw || sourceSize.width > sw - sourceOrigin.x ||\n'
+                  '        sourceOrigin.y > sh || sourceSize.height > sh - sourceOrigin.y ||\n'
+                  '        destinationOrigin.x > dw || sourceSize.width > dw - destinationOrigin.x ||\n'
+                  '        destinationOrigin.y > dh || sourceSize.height > dh - destinationOrigin.y) {\n'
+                  '        NMV2_LOCK(_cmdBuf) { _cmdBuf->_error = nm_make_error(NM_V2_ERR_INVALID_ARG, @"copyFromTexture source or destination region out of bounds"); }\n'
+                  '        return YES;\n'
+                  '    }',
+                  '    if (sourceOrigin.x > sw || sourceSize.width > sw - sourceOrigin.x ||\n'
+                  '        sourceOrigin.y > sh || sourceSize.height > sh - sourceOrigin.y ||\n'
+                  '        destinationOrigin.x > dw || sourceSize.width > dw - destinationOrigin.x ||\n'
+                  '        destinationOrigin.y > dh || sourceSize.height > dh - destinationOrigin.y) {\n'
+                  '        nm_v2_oslog_err("copyFromTexture OOB(tiled) s=(fmt=%u lay=%u %lux%lu mip=%lu orig=%lu,%lu) d=(fmt=%u lay=%u %lux%lu mip=%lu orig=%lu,%lu) sz=%lux%lu",\n'
+                  '                        (unsigned)sFmt, (unsigned)s->_layout, (unsigned long)sw, (unsigned long)sh, (unsigned long)sourceLevel,\n'
+                  '                        (unsigned long)sourceOrigin.x, (unsigned long)sourceOrigin.y,\n'
+                  '                        (unsigned)dFmt, (unsigned)d->_layout, (unsigned long)dw, (unsigned long)dh, (unsigned long)destinationLevel,\n'
+                  '                        (unsigned long)destinationOrigin.x, (unsigned long)destinationOrigin.y,\n'
+                  '                        (unsigned long)sourceSize.width, (unsigned long)sourceSize.height);\n'
+                  '        NMV2_LOCK(_cmdBuf) { _cmdBuf->_error = nm_make_error(NM_V2_ERR_INVALID_ARG, @"copyFromTexture source or destination region out of bounds"); }\n'
+                  '        return YES;\n'
+                  '    }'
+              ),
+              (
+                  '    if (sourceOrigin.x > sw || sourceSize.width > sw - sourceOrigin.x ||\n'
+                  '        sourceOrigin.y > sh || sourceSize.height > sh - sourceOrigin.y ||\n'
+                  '        sourceOrigin.z > sd || sourceSize.depth > sd - sourceOrigin.z ||\n'
+                  '        destinationOrigin.x > dw || sourceSize.width > dw - destinationOrigin.x ||\n'
+                  '        destinationOrigin.y > dh || sourceSize.height > dh - destinationOrigin.y ||\n'
+                  '        destinationOrigin.z > dd || sourceSize.depth > dd - destinationOrigin.z) {\n'
+                  '        NMV2_LOCK(_cmdBuf) {\n'
+                  '            _cmdBuf->_error = nm_make_error(NM_V2_ERR_INVALID_ARG, @"copyFromTexture source or destination region out of bounds");\n'
+                  '        }\n'
+                  '        return;\n'
+                  '    }\n'
+                  '    const uint16_t sFmt = s->_nmPixelFormat ? s->_nmPixelFormat : nm_v2_map_mtl_pixel_format((uint64_t)s->_desc.pixelFormat);\n'
+                  '    const uint16_t dFmt = d->_nmPixelFormat ? d->_nmPixelFormat : nm_v2_map_mtl_pixel_format((uint64_t)d->_desc.pixelFormat);\n'
+                  '    const uint32_t bw = nm_v2_block_width(sFmt);\n'
+                  '    const uint32_t bh = nm_v2_block_height(sFmt);\n'
+                  '    const uint32_t bpp = nm_v2_block_size_bytes(sFmt);\n'
+                  '    if (bpp == 0 || bpp != nm_v2_block_size_bytes(dFmt) ||\n'
+                  '        bw != nm_v2_block_width(dFmt) || bh != nm_v2_block_height(dFmt) ||\n'
+                  '        nm_v2_is_bc_format(sFmt) != nm_v2_is_bc_format(dFmt)) {\n'
+                  '        NMV2_LOCK(_cmdBuf) {\n'
+                  '            _cmdBuf->_error = nm_make_error(NM_V2_ERR_UNSUPPORTED, @"copyFromTexture mismatched or unsupported pixelFormat");\n'
+                  '        }\n'
+                  '        return;\n'
+                  '    }',
+                  '    const uint16_t sFmt = s->_nmPixelFormat ? s->_nmPixelFormat : nm_v2_map_mtl_pixel_format((uint64_t)s->_desc.pixelFormat);\n'
+                  '    const uint16_t dFmt = d->_nmPixelFormat ? d->_nmPixelFormat : nm_v2_map_mtl_pixel_format((uint64_t)d->_desc.pixelFormat);\n'
+                  '    const uint32_t bw = nm_v2_block_width(sFmt);\n'
+                  '    const uint32_t bh = nm_v2_block_height(sFmt);\n'
+                  '    const uint32_t bpp = nm_v2_block_size_bytes(sFmt);\n'
+                  '    if (bpp == 0 || bpp != nm_v2_block_size_bytes(dFmt) ||\n'
+                  '        bw != nm_v2_block_width(dFmt) || bh != nm_v2_block_height(dFmt) ||\n'
+                  '        nm_v2_is_bc_format(sFmt) != nm_v2_is_bc_format(dFmt)) {\n'
+                  '        NMV2_LOCK(_cmdBuf) {\n'
+                  '            _cmdBuf->_error = nm_make_error(NM_V2_ERR_UNSUPPORTED, @"copyFromTexture mismatched or unsupported pixelFormat");\n'
+                  '        }\n'
+                  '        return;\n'
+                  '    }\n'
+                  '    const NSUInteger swMax = (bw > 1u) ? (((sw + (NSUInteger)bw - 1u) / (NSUInteger)bw) * (NSUInteger)bw) : sw;\n'
+                  '    const NSUInteger shMax = (bh > 1u) ? (((sh + (NSUInteger)bh - 1u) / (NSUInteger)bh) * (NSUInteger)bh) : sh;\n'
+                  '    const NSUInteger dwMax = (bw > 1u) ? (((dw + (NSUInteger)bw - 1u) / (NSUInteger)bw) * (NSUInteger)bw) : dw;\n'
+                  '    const NSUInteger dhMax = (bh > 1u) ? (((dh + (NSUInteger)bh - 1u) / (NSUInteger)bh) * (NSUInteger)bh) : dh;\n'
+                  '    if (sourceOrigin.x > swMax || sourceSize.width > swMax - sourceOrigin.x ||\n'
+                  '        sourceOrigin.y > shMax || sourceSize.height > shMax - sourceOrigin.y ||\n'
+                  '        sourceOrigin.z > sd || sourceSize.depth > sd - sourceOrigin.z ||\n'
+                  '        destinationOrigin.x > dwMax || sourceSize.width > dwMax - destinationOrigin.x ||\n'
+                  '        destinationOrigin.y > dhMax || sourceSize.height > dhMax - destinationOrigin.y ||\n'
+                  '        destinationOrigin.z > dd || sourceSize.depth > dd - destinationOrigin.z) {\n'
+                  '        nm_v2_oslog_err("copyFromTexture OOB(lin) s=(fmt=%u lay=%u %lux%lu mip=%lu orig=%lu,%lu) d=(fmt=%u lay=%u %lux%lu mip=%lu orig=%lu,%lu) sz=%lux%lu",\n'
+                  '                        (unsigned)sFmt, (unsigned)s->_layout, (unsigned long)sw, (unsigned long)sh, (unsigned long)sourceLevel,\n'
+                  '                        (unsigned long)sourceOrigin.x, (unsigned long)sourceOrigin.y,\n'
+                  '                        (unsigned)dFmt, (unsigned)d->_layout, (unsigned long)dw, (unsigned long)dh, (unsigned long)destinationLevel,\n'
+                  '                        (unsigned long)destinationOrigin.x, (unsigned long)destinationOrigin.y,\n'
+                  '                        (unsigned long)sourceSize.width, (unsigned long)sourceSize.height);\n'
+                  '        NMV2_LOCK(_cmdBuf) {\n'
+                  '            _cmdBuf->_error = nm_make_error(NM_V2_ERR_INVALID_ARG, @"copyFromTexture source or destination region out of bounds");\n'
+                  '        }\n'
+                  '        return;\n'
+                  '    }'
+              ),
+              (
+                  '    if (destinationOrigin.x > lw || sourceSize.width > lw - destinationOrigin.x ||\n'
+                  '        destinationOrigin.y > lh || sourceSize.height > lh - destinationOrigin.y ||\n'
+                  '        destinationOrigin.z > ld || sourceSize.depth > ld - destinationOrigin.z) {\n'
+                  '        NMV2_LOCK(_cmdBuf) {\n'
+                  '            _cmdBuf->_error = nm_make_error(NM_V2_ERR_INVALID_ARG, @"copyFromBuffer:toTexture: destination rect out of bounds");\n'
+                  '        }\n'
+                  '        return;\n'
+                  '    }',
+                  '    const NSUInteger lwMax = (bw > 1u) ? (((lw + (NSUInteger)bw - 1u) / (NSUInteger)bw) * (NSUInteger)bw) : lw;\n'
+                  '    const NSUInteger lhMax = (bh > 1u) ? (((lh + (NSUInteger)bh - 1u) / (NSUInteger)bh) * (NSUInteger)bh) : lh;\n'
+                  '    if (destinationOrigin.x > lwMax || sourceSize.width > lwMax - destinationOrigin.x ||\n'
+                  '        destinationOrigin.y > lhMax || sourceSize.height > lhMax - destinationOrigin.y ||\n'
+                  '        destinationOrigin.z > ld || sourceSize.depth > ld - destinationOrigin.z) {\n'
+                  '        nm_v2_oslog_err("copyFromBuffer OOB d=(fmt=%u lay=%u %lux%lu mip=%lu orig=%lu,%lu) sz=%lux%lu",\n'
+                  '                        (unsigned)fmt, (unsigned)d->_layout, (unsigned long)lw, (unsigned long)lh, (unsigned long)destinationLevel,\n'
+                  '                        (unsigned long)destinationOrigin.x, (unsigned long)destinationOrigin.y,\n'
+                  '                        (unsigned long)sourceSize.width, (unsigned long)sourceSize.height);\n'
+                  '        NMV2_LOCK(_cmdBuf) {\n'
+                  '            _cmdBuf->_error = nm_make_error(NM_V2_ERR_INVALID_ARG, @"copyFromBuffer:toTexture: destination rect out of bounds");\n'
+                  '        }\n'
+                  '        return;\n'
+                  '    }'
+              ),
+              (
+                  '    if (sourceOrigin.x > lw || sourceSize.width > lw - sourceOrigin.x ||\n'
+                  '        sourceOrigin.y > lh || sourceSize.height > lh - sourceOrigin.y ||\n'
+                  '        sourceOrigin.z > ld || sourceSize.depth > ld - sourceOrigin.z) {\n'
+                  '        NMV2_LOCK(_cmdBuf) {\n'
+                  '            _cmdBuf->_error = nm_make_error(NM_V2_ERR_INVALID_ARG, @"copyFromTexture:toBuffer: source rect out of bounds");\n'
+                  '        }\n'
+                  '        return;\n'
+                  '    }',
+                  '    const NSUInteger lwMax = (bw > 1u) ? (((lw + (NSUInteger)bw - 1u) / (NSUInteger)bw) * (NSUInteger)bw) : lw;\n'
+                  '    const NSUInteger lhMax = (bh > 1u) ? (((lh + (NSUInteger)bh - 1u) / (NSUInteger)bh) * (NSUInteger)bh) : lh;\n'
+                  '    if (sourceOrigin.x > lwMax || sourceSize.width > lwMax - sourceOrigin.x ||\n'
+                  '        sourceOrigin.y > lhMax || sourceSize.height > lhMax - sourceOrigin.y ||\n'
+                  '        sourceOrigin.z > ld || sourceSize.depth > ld - sourceOrigin.z) {\n'
+                  '        nm_v2_oslog_err("copyFromTexture:toBuffer OOB s=(fmt=%u lay=%u %lux%lu mip=%lu orig=%lu,%lu) sz=%lux%lu",\n'
+                  '                        (unsigned)fmt, (unsigned)s->_layout, (unsigned long)lw, (unsigned long)lh, (unsigned long)sourceLevel,\n'
+                  '                        (unsigned long)sourceOrigin.x, (unsigned long)sourceOrigin.y,\n'
+                  '                        (unsigned long)sourceSize.width, (unsigned long)sourceSize.height);\n'
+                  '        NMV2_LOCK(_cmdBuf) {\n'
+                  '            _cmdBuf->_error = nm_make_error(NM_V2_ERR_INVALID_ARG, @"copyFromTexture:toBuffer: source rect out of bounds");\n'
+                  '        }\n'
+                  '        return;\n'
+                  '    }'
+              ),
+          ]
+          for i, (old, new) in enumerate(repls_mm, 1):
+              assert mm.count(old) == 1, f'mm hunk {i} count={mm.count(old)}'
+              mm = mm.replace(old, new, 1)
+          p_mm.write_text(mm, encoding='utf-8')
+
+          # 2. rust/metal-plan/src/batch_builder.rs
+          p_bb = Path('NativeMetal/rust/metal-plan/src/batch_builder.rs')
+          bb = p_bb.read_text(encoding='utf-8')
+          repls_bb = [
+              (
+                  '                    if u64::from(origin_x).saturating_add(u64::from(copy_width)) > u64::from(eff_w)\n'
+                  '                        || u64::from(origin_y).saturating_add(u64::from(copy_height)) > u64::from(eff_h)\n'
+                  '                    {\n'
+                  '                        eprintln!(\n'
+                  '                            "[NM-V2-BOUNDS] B2T rect orig=({},{}) copy=({}x{}) eff=({}x{}) fmt={} bw={} bh={}",',
+                  '                    let eff_w_max = if bw > 1 {\n'
+                  '                        ((u64::from(eff_w) + u64::from(bw) - 1) / u64::from(bw)) * u64::from(bw)\n'
+                  '                    } else {\n'
+                  '                        u64::from(eff_w)\n'
+                  '                    };\n'
+                  '                    let eff_h_max = if bh > 1 {\n'
+                  '                        ((u64::from(eff_h) + u64::from(bh) - 1) / u64::from(bh)) * u64::from(bh)\n'
+                  '                    } else {\n'
+                  '                        u64::from(eff_h)\n'
+                  '                    };\n'
+                  '                    if u64::from(origin_x).saturating_add(u64::from(copy_width)) > eff_w_max\n'
+                  '                        || u64::from(origin_y).saturating_add(u64::from(copy_height)) > eff_h_max\n'
+                  '                    {\n'
+                  '                        eprintln!(\n'
+                  '                            "[NM-V2-BOUNDS] B2T rect orig=({},{}) copy=({}x{}) eff=({}x{}) fmt={} bw={} bh={}",'
+              ),
+              (
+                  '                    if u64::from(origin_x).saturating_add(u64::from(copy_width)) > u64::from(eff_w)\n'
+                  '                        || u64::from(origin_y).saturating_add(u64::from(copy_height)) > u64::from(eff_h)\n'
+                  '                    {\n'
+                  '                        eprintln!(\n'
+                  '                            "[NM-V2-BOUNDS] T2B rect orig=({},{}) copy=({}x{}) eff=({}x{}) fmt={}",',
+                  '                    let eff_w_max = if bw > 1 {\n'
+                  '                        ((u64::from(eff_w) + u64::from(bw) - 1) / u64::from(bw)) * u64::from(bw)\n'
+                  '                    } else {\n'
+                  '                        u64::from(eff_w)\n'
+                  '                    };\n'
+                  '                    let eff_h_max = if bh > 1 {\n'
+                  '                        ((u64::from(eff_h) + u64::from(bh) - 1) / u64::from(bh)) * u64::from(bh)\n'
+                  '                    } else {\n'
+                  '                        u64::from(eff_h)\n'
+                  '                    };\n'
+                  '                    if u64::from(origin_x).saturating_add(u64::from(copy_width)) > eff_w_max\n'
+                  '                        || u64::from(origin_y).saturating_add(u64::from(copy_height)) > eff_h_max\n'
+                  '                    {\n'
+                  '                        eprintln!(\n'
+                  '                            "[NM-V2-BOUNDS] T2B rect orig=({},{}) copy=({}x{}) eff=({}x{}) fmt={}",'
+              ),
+          ]
+          for i, (old, new) in enumerate(repls_bb, 1):
+              assert bb.count(old) == 1, f'bb hunk {i} count={bb.count(old)}'
+              bb = bb.replace(old, new, 1)
+          p_bb.write_text(bb, encoding='utf-8')
+
+          # 3. cpp/pm4-a740/src/emitter.cpp
+          p_em = Path('NativeMetal/cpp/pm4-a740/src/emitter.cpp')
+          em = p_em.read_text(encoding='utf-8')
+          old_em = (
+              '                if (static_cast<uint64_t>(cp.origin_x) + static_cast<uint64_t>(cp.copy_width) > cp.tex_width ||\n'
+              '                    static_cast<uint64_t>(cp.origin_y) + static_cast<uint64_t>(cp.copy_height) > cp.tex_height) {\n'
+              '                    return NM_EMIT_ERR_BOUNDS_OVERFLOW;\n'
+              '                }\n'
+              '                if (cp.tex_layout != NM_LAYOUT_LINEAR &&\n'
+              '                    cp.tex_layout != NM_LAYOUT_TILED_6_3 &&\n'
+              '                    cp.tex_layout != NM_LAYOUT_UBWC_4) {\n'
+              '                    return NM_EMIT_ERR_INVALID_ARGUMENT;\n'
+              '                }\n'
+              '                uint32_t bc_bw = 1u, bc_bh = 1u;\n'
+              '                const uint16_t bc_alias = bc_raw_copy_alias_format(cp.pixel_format, bc_bw, bc_bh);\n'
+              '                if (bc_alias != NM_FMT_NONE) {\n'
+              '                    if (cp.tex_layout == NM_LAYOUT_UBWC_4) {\n'
+              '                        return NM_EMIT_ERR_UNSUPPORTED_FEATURE;\n'
+              '                    }\n'
+              '                    if ((cp.origin_x % bc_bw) != 0u || (cp.origin_y % bc_bh) != 0u) {\n'
+              '                        return NM_EMIT_ERR_INVALID_ALIGNMENT;\n'
+              '                    }\n'
+              '                    cp.pixel_format = bc_alias;\n'
+              '                    cp.tex_width = (cp.tex_width + bc_bw - 1u) / bc_bw;\n'
+              '                    cp.tex_height = (cp.tex_height + bc_bh - 1u) / bc_bh;\n'
+              '                    cp.origin_x /= bc_bw;\n'
+              '                    cp.origin_y /= bc_bh;\n'
+              '                    cp.copy_width = (cp.copy_width + bc_bw - 1u) / bc_bw;\n'
+              '                    cp.copy_height = (cp.copy_height + bc_bh - 1u) / bc_bh;\n'
+              '                }'
           )
-          new1 = (
-              '    const BOOL isBcCopy =\n'
-              '        (nm_v2_is_bc_format(sFmtFast) != 0u || nm_v2_is_bc_format(dFmtFast) != 0u);\n'
-              '    const BOOL isMsaaOrDsCopy =\n'
-              '        (sSamples > 1u || dSamples > 1u ||\n'
-              '         sFmtFast == NM_FMT_DEPTH32_FLOAT_STENCIL8 || dFmtFast == NM_FMT_DEPTH32_FLOAT_STENCIL8);\n'
-              '\n'
-              '    if ((isMsaaOrDsCopy || (isBcCopy && s->_desc.mipmapLevelCount <= 1 && d->_desc.mipmapLevelCount <= 1)) && !d->_gpuReadOnly &&'
+          new_em = (
+              '                if (cp.tex_layout != NM_LAYOUT_LINEAR &&\n'
+              '                    cp.tex_layout != NM_LAYOUT_TILED_6_3 &&\n'
+              '                    cp.tex_layout != NM_LAYOUT_UBWC_4) {\n'
+              '                    return NM_EMIT_ERR_INVALID_ARGUMENT;\n'
+              '                }\n'
+              '                uint32_t bc_bw = 1u, bc_bh = 1u;\n'
+              '                const uint16_t bc_alias = bc_raw_copy_alias_format(cp.pixel_format, bc_bw, bc_bh);\n'
+              '                if (bc_alias != NM_FMT_NONE) {\n'
+              '                    if (cp.tex_layout == NM_LAYOUT_UBWC_4) {\n'
+              '                        return NM_EMIT_ERR_UNSUPPORTED_FEATURE;\n'
+              '                    }\n'
+              '                    if ((cp.origin_x % bc_bw) != 0u || (cp.origin_y % bc_bh) != 0u) {\n'
+              '                        return NM_EMIT_ERR_INVALID_ALIGNMENT;\n'
+              '                    }\n'
+              '                    cp.pixel_format = bc_alias;\n'
+              '                    cp.tex_width = (cp.tex_width + bc_bw - 1u) / bc_bw;\n'
+              '                    cp.tex_height = (cp.tex_height + bc_bh - 1u) / bc_bh;\n'
+              '                    cp.origin_x /= bc_bw;\n'
+              '                    cp.origin_y /= bc_bh;\n'
+              '                    cp.copy_width = (cp.copy_width + bc_bw - 1u) / bc_bw;\n'
+              '                    cp.copy_height = (cp.copy_height + bc_bh - 1u) / bc_bh;\n'
+              '                }\n'
+              '                if (static_cast<uint64_t>(cp.origin_x) + static_cast<uint64_t>(cp.copy_width) > cp.tex_width ||\n'
+              '                    static_cast<uint64_t>(cp.origin_y) + static_cast<uint64_t>(cp.copy_height) > cp.tex_height) {\n'
+              '                    return NM_EMIT_ERR_BOUNDS_OVERFLOW;\n'
+              '                }'
           )
-          old2 = '    if (isFullLevel0Slice0 && !d->_gpuReadOnly && srcDirectOk && dstDirectOk) {'
-          new2 = '    if (isFullLevel0Slice0 && !d->_gpuReadOnly && srcDirectOk && dstDirectOk && !isBcCopy) {'
-          assert src.count(old1) == 1, f'old1 count={src.count(old1)}'
-          assert src.count(old2) == 1, f'old2 count={src.count(old2)}'
-          p.write_text(src.replace(old1, new1, 1).replace(old2, new2, 1), encoding='utf-8')
-          print('Patched NativeAdrenoMetalV2.mm BC copyFromTexture cleanly!')
+          assert em.count(old_em) == 1, f'em count={em.count(old_em)}'
+          p_em.write_text(em.replace(old_em, new_em, 1), encoding='utf-8')
+
+          print('Patched NativeAdrenoMetalV2.mm, batch_builder.rs, and emitter.cpp BC copy & block-bounds cleanly!')
           PY
           git -C NativeMetal diff --stat
           git -C NativeMetal diff
