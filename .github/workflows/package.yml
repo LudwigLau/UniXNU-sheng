@@ -206,8 +206,10 @@ jobs:
           mkdir -p "$GLSLANG_DIR"
           curl -fsSL "https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-macos-universal-release.tar.gz" \
             | tar -xz -C "$GLSLANG_DIR"
-          GLSLANG_BIN="$(dirname "$(find "$GLSLANG_DIR" -type f -name glslangValidator | head -n 1)")"
-          chmod +x "$GLSLANG_BIN/glslangValidator"
+          GLSLANG_BIN="$(dirname "$(find "$GLSLANG_DIR" \( -type f -o -type l \) \( -name glslangValidator -o -name glslang \) | head -n 1)")"
+          [ -n "$GLSLANG_BIN" ] && [ -d "$GLSLANG_BIN" ]
+          [ -e "$GLSLANG_BIN/glslangValidator" ] || ln -sf "$GLSLANG_BIN/glslang" "$GLSLANG_BIN/glslangValidator"
+          chmod +x "$GLSLANG_BIN/glslang"* || true
           "$GLSLANG_BIN/glslangValidator" --version
           OBJCOPY_BIN="$(pwd)/llvm-objcopy-bin"
           mkdir -p "$OBJCOPY_BIN"
