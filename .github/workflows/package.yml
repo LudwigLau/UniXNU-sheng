@@ -196,10 +196,12 @@ jobs:
 
       - name: tools
         run: |
-          brew install dtc lld@20 mtools bison blacktop/tap/ipsw unifdef
+          brew install dtc mtools bison blacktop/tap/ipsw unifdef
+          brew install --ignore-dependencies lld@20
           LLVM_PREFIX=$(brew --prefix llvm@20)
           LLD_PREFIX=$(brew --prefix lld@20)
           BISON_PREFIX=$(brew --prefix bison)
+          "$LLD_PREFIX/bin/lld-link" --version
           OBJCOPY_BIN="$(pwd)/llvm-objcopy-bin"
           mkdir -p "$OBJCOPY_BIN"
           ln -sf "$LLVM_PREFIX/bin/llvm-objcopy" "$OBJCOPY_BIN/llvm-objcopy"
@@ -334,6 +336,7 @@ jobs:
             export UNIXNU_LAB_PASSWORD="password"
             echo "::warning::UNIXNU_LAB_PASSWORD is not set; using public default password 'password' for user 'unixnu'. Change it after first login!"
           fi
+          git config --global url."https://github.com/gregkh/linux.git".insteadOf "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git"
           args=(
             --os "$OS_PROFILE"
             --page-size "$PAGE_SIZE"
