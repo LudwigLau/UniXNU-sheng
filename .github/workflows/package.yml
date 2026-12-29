@@ -84,7 +84,7 @@ jobs:
             fi
           }
           UNIXNU_REF=$(resolve_ref "UniXNU/UniXNU" "$INPUT_UNIXNU_REF")
-          NATIVEMETAL_REF=$(resolve_ref "UniXNU/NativeMetal" "")
+          NATIVEMETAL_REF="7b8620cbd28a257d87d67d1ce3298dd4ad7f8911"
           EFFECTIVE_PAGE="$PAGE_INPUT"
           case "$OS_INPUT" in
             macos)
@@ -135,6 +135,38 @@ jobs:
           repository: UniXNU/NativeMetal
           ref: ${{ steps.refs.outputs.nativemetal_ref }}
           path: NativeMetal
+      - name: patch NativeMetal BC copyFromTexture
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('NativeMetal/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm')
+          src = p.read_text(encoding='utf-8')
+          old1 = (
+              '    const BOOL isMsaaOrDsCopy =\n'
+              '        (sSamples > 1u || dSamples > 1u ||\n'
+              '         sFmtFast == NM_FMT_DEPTH32_FLOAT_STENCIL8 || dFmtFast == NM_FMT_DEPTH32_FLOAT_STENCIL8 ||\n'
+              '         nm_v2_is_bc_format(sFmtFast) != 0u || nm_v2_is_bc_format(dFmtFast) != 0u);\n'
+              '\n'
+              '    if (isMsaaOrDsCopy && !d->_gpuReadOnly &&'
+          )
+          new1 = (
+              '    const BOOL isBcCopy =\n'
+              '        (nm_v2_is_bc_format(sFmtFast) != 0u || nm_v2_is_bc_format(dFmtFast) != 0u);\n'
+              '    const BOOL isMsaaOrDsCopy =\n'
+              '        (sSamples > 1u || dSamples > 1u ||\n'
+              '         sFmtFast == NM_FMT_DEPTH32_FLOAT_STENCIL8 || dFmtFast == NM_FMT_DEPTH32_FLOAT_STENCIL8);\n'
+              '\n'
+              '    if ((isMsaaOrDsCopy || (isBcCopy && s->_desc.mipmapLevelCount <= 1 && d->_desc.mipmapLevelCount <= 1)) && !d->_gpuReadOnly &&'
+          )
+          old2 = '    if (isFullLevel0Slice0 && !d->_gpuReadOnly && srcDirectOk && dstDirectOk) {'
+          new2 = '    if (isFullLevel0Slice0 && !d->_gpuReadOnly && srcDirectOk && dstDirectOk && !isBcCopy) {'
+          assert src.count(old1) == 1, f'old1 count={src.count(old1)}'
+          assert src.count(old2) == 1, f'old2 count={src.count(old2)}'
+          p.write_text(src.replace(old1, new1, 1).replace(old2, new2, 1), encoding='utf-8')
+          print('Patched NativeAdrenoMetalV2.mm BC copyFromTexture cleanly!')
+          PY
+          git -C NativeMetal diff --stat
+          git -C NativeMetal diff
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/uefi-sheng
